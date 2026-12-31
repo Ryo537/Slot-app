@@ -2338,9 +2338,10 @@ function renderHallsTab() {
     <div class="list-card hall-drag-card" data-name="${escapeHtml(h.name)}" data-fav="${h.fav ? "1" : "0"}">
       <div style="min-width:0;padding-right:8px;">
         <strong>${escapeHtml(h.name)}</strong>
-        <div class="cand-sub">使用回数: ${h.count || 0}</div>
+        <div class="cand-sub">使用回数: ${h.count || 0}${(typeof h.lat === "number" && typeof h.lon === "number") ? " ・ 座標あり" : " ・ 座標未登録"}</div>
       </div>
       <div class="hall-actions">
+        <button type="button" class="mini-btn" onclick="event.stopPropagation(); saveCurrentCoordsToHall('${escapeJs(h.name)}');">GPS登録</button>
         <span class="star" onclick="event.stopPropagation(); toggleFav('hall', '${escapeJs(h.name)}'); renderHallsTab();">${h.fav ? "★" : "☆"}</span>
         <span class="drag-handle" title="ドラッグで並び替え" aria-label="ドラッグで並び替え">⠿</span>
       </div>
@@ -2685,6 +2686,7 @@ function renderTabs() {
         <button class="sub-tab ${hallSortMode === "count" ? "active" : ""}" onclick="setHallSortMode('count')">回数順</button>
         <button class="mini-btn ${hallReorderMode ? "accent" : ""}" onclick="toggleHallReorderMode()">${hallReorderMode ? "完了" : "並び替え"}</button>
       ` : `
+        <button class="mini-btn" onclick="saveCurrentCoordsToHall(selectedHall || document.getElementById('pickerSearch').value.trim())">現在地を座標登録</button>
         <button class="mini-btn accent" style="margin-left:auto;" onclick="fetchNearbyHalls()">現在地を再取得</button>
       `}
     `;
@@ -2738,130 +2740,111 @@ const BUILTIN_HALL_DB = [
   { name: "コーシン神田店", address: "東京都千代田区鍛冶町1-7-11", lat: 35.6914, lon: 139.7717 }
 ];
 
-const HALL_REGEX_EXTRA = "パチンコ|スロット|パーラー|マルハン|ダイナム|キコーナ|エスパス|PIA|楽園|UNO|ビックディッパー|エスタディオ|ガイア|キングイーグルズ|トップス|シルバー|ジュラク|パラッツォ|ベルシティ|アイランド|アラジン|オーパス|ZENT|123|タイホー|MGM|コンサートホール|やすだ|グランキコーナ|ピーアーク";
-
-function formatOsmAddress(tags = {}) {
-  const parts = [
-    tags["addr:province"],
-    tags["addr:city"],
-    tags["addr:suburb"] || tags["addr:quarter"],
-    tags["addr:street"],
-    tags["addr:housenumber"]
-  ].filter(Boolean);
-  return tags["addr:full"] || parts.join("");
-}
-
-function mergeGpsCandidates(lat, lon, osmElements, radiusMeters) {
+function buildLocalGpsCandidates(lat, lon) {
   const map = new Map();
-  const makeKey = name => normalize(name).replace(/[・．.\-ー]/g, "");
+  const makeKey = name => normalize(name).replace(/[・．.\-ー\s]/g, "");
 
-  // 1. 同梱DB（座標あり）
   for (const h of BUILTIN_HALL_DB) {
+    if (typeof h.lat !== "number" || typeof h.lon !== "number") continue;
     const dist = calcDistanceMeters(lat, lon, h.lat, h.lon);
-    if (dist <= Math.max(radiusMeters, 3500)) {
-      map.set(makeKey(h.name), {
-        name: h.name,
-        address: h.address || "",
-        dist,
-        source: "DB"
-      });
-    }
+    map.set(makeKey(h.name), {
+      name: h.name,
+      address: h.address || "",
+      lat: h.lat,
+      lon: h.lon,
+      dist,
+      source: "DB"
+    });
   }
 
-  // 2. 過去利用ホール（meta.halls に座標があれば反映）
   for (const h of (meta.halls || [])) {
-    if (typeof h.lat === "number" && typeof h.lon === "number") {
-      const dist = calcDistanceMeters(lat, lon, h.lat, h.lon);
-      if (dist <= Math.max(radiusMeters, 3500)) {
-        const k = makeKey(h.name);
-        if (!map.has(k) || dist < map.get(k).dist) {
-          map.set(k, { name: h.name, address: h.address || "履歴登録", dist, source: "DB" });
-        }
-      }
-    }
-  }
-
-  // 3. OpenStreetMap (Overpass)
-  for (const el of (osmElements || [])) {
-    const name = el.tags?.name;
-    if (!name || isLikelyFoodOrOther(name)) continue;
-    const elLat = el.lat ?? el.center?.lat;
-    const elLon = el.lon ?? el.center?.lon;
-    if (elLat == null || elLon == null) continue;
-    const dist = calcDistanceMeters(lat, lon, elLat, elLon);
-    const k = makeKey(name);
-    const addr = formatOsmAddress(el.tags);
-    if (!map.has(k)) {
-      map.set(k, { name, address: addr, dist, source: "OSM" });
-    } else {
-      const cur = map.get(k);
-      if (!cur.address && addr) cur.address = addr;
-      if (dist < cur.dist) cur.dist = dist;
+    if (typeof h.lat !== "number" || typeof h.lon !== "number") continue;
+    const dist = calcDistanceMeters(lat, lon, h.lat, h.lon);
+    const k = makeKey(h.name);
+    const cur = map.get(k);
+    if (!cur || dist < cur.dist) {
+      map.set(k, {
+        name: h.name,
+        address: h.address || cur?.address || "座標登録済み",
+        lat: h.lat,
+        lon: h.lon,
+        dist,
+        source: "履歴DB"
+      });
+    } else if (h.address && !cur.address) {
+      cur.address = h.address;
     }
   }
 
   return Array.from(map.values()).sort((a, b) => a.dist - b.dist).slice(0, 50);
 }
 
-async function queryOverpassRadius(lat, lon, radius) {
-  const query = `[out:json][timeout:18];(` +
-    `node["amenity"="casino"](around:${radius},${lat},${lon});` +
-    `way["amenity"="casino"](around:${radius},${lat},${lon});` +
-    `node["leisure"="adult_gaming_centre"](around:${radius},${lat},${lon});` +
-    `way["leisure"="adult_gaming_centre"](around:${radius},${lat},${lon});` +
-    `node["name"~"${HALL_REGEX_EXTRA}",i](around:${radius},${lat},${lon});` +
-    `way["name"~"${HALL_REGEX_EXTRA}",i](around:${radius},${lat},${lon});` +
-    `);out center tags;`;
-  const res = await fetch("https://overpass-api.de/api/interpreter", { method: "POST", body: query });
-  if (!res.ok) throw new Error("Overpass HTTP " + res.status);
-  const data = await res.json();
-  return data.elements || [];
+function saveCurrentCoordsToHall(name) {
+  if (!name) return;
+  const applyCoords = (lat, lon) => {
+    lastCoords = { lat, lon };
+    let h = meta.halls.find(x => x.name === name);
+    if (!h) {
+      const maxOrd = meta.halls.reduce((m, x) => Math.max(m, x.order ?? -1), -1);
+      h = { name, fav: false, count: 0, lastUsed: Date.now(), order: maxOrd + 1 };
+      meta.halls.push(h);
+    }
+    h.lat = lat;
+    h.lon = lon;
+    if (!h.address) h.address = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+    saveMeta();
+    showToast(`「${name}」に現在地の座標を保存しました`);
+    if (currentTab === "halls") renderHallsTab();
+    if (document.getElementById("pickerModal")?.classList.contains("open")) {
+      if (hallTab === "gps") gpsHalls = buildLocalGpsCandidates(lat, lon);
+      renderTabs();
+      renderPicker();
+    }
+  };
+
+  if (lastCoords && typeof lastCoords.lat === "number" && typeof lastCoords.lon === "number") {
+    applyCoords(lastCoords.lat, lastCoords.lon);
+    return;
+  }
+  if (!navigator.geolocation) {
+    showToast("GPS非対応のため座標を登録できません");
+    return;
+  }
+  navigator.geolocation.getCurrentPosition(
+    pos => applyCoords(pos.coords.latitude, pos.coords.longitude),
+    () => showToast("位置情報を取得できませんでした"),
+    { enableHighAccuracy: true, timeout: 10000 }
+  );
 }
 
 async function fetchNearbyHalls() {
   if (!navigator.geolocation) { gpsError = "GPS非対応です。"; renderPicker(); return; }
   hallTab = "gps"; gpsLoading = true; gpsError = ""; renderTabs(); renderPicker();
-  navigator.geolocation.getCurrentPosition(async pos => {
+  navigator.geolocation.getCurrentPosition(pos => {
     const { latitude: lat, longitude: lon } = pos.coords;
     lastCoords = { lat, lon };
-    let osmElements = [];
-    let usedRadius = 1500;
-    try {
-      osmElements = await queryOverpassRadius(lat, lon, 1500);
-      let merged = mergeGpsCandidates(lat, lon, osmElements, 1500);
-      if (merged.length < 8) {
-        usedRadius = 3500;
-        const extra = await queryOverpassRadius(lat, lon, 3500);
-        osmElements = osmElements.concat(extra);
-        merged = mergeGpsCandidates(lat, lon, osmElements, 3500);
-      }
-      gpsHalls = merged;
-      if (!gpsHalls.length) gpsError = "候補なし。「マップで周辺」をご利用ください。";
-      else gpsError = "";
-    } catch {
-      const fallback = mergeGpsCandidates(lat, lon, [], 3500);
-      if (fallback.length) {
-        gpsHalls = fallback;
-        gpsError = "";
-      } else {
-        gpsError = "通信エラー。「マップで周辺」をご利用ください。";
-      }
-    } finally {
-      gpsLoading = false;
-      renderPicker();
-    }
-  }, () => { gpsLoading = false; gpsError = "位置情報を取得できませんでした。"; renderPicker(); }, { enableHighAccuracy: true, timeout: 10000 });
+    gpsHalls = buildLocalGpsCandidates(lat, lon);
+    gpsError = gpsHalls.length ? "" : "座標登録済みのホールがありません。「現在地を座標登録」で追加してください。";
+    gpsLoading = false;
+    renderPicker();
+  }, () => {
+    gpsLoading = false;
+    gpsError = "位置情報を取得できませんでした。";
+    renderPicker();
+  }, { enableHighAccuracy: true, timeout: 10000 });
 }
+
 function renderPicker() {
   const q = normalize(document.getElementById("pickerSearch").value);
   const statusEl = document.getElementById("pickerStatus");
   const listEl = document.getElementById("pickerList");
   if (currentPicker === "hall" && hallTab === "gps") {
-    if (gpsLoading) { statusEl.textContent = "周辺ホールを検索中（DB + OSM）..."; listEl.innerHTML = ""; return; }
+    if (gpsLoading) { statusEl.textContent = "座標DBから周辺ホールを検索中..."; listEl.innerHTML = ""; return; }
     if (gpsError) { statusEl.textContent = gpsError; listEl.innerHTML = ""; return; }
     const filtered = gpsHalls.filter(h => !q || normalize(h.name).includes(q) || normalize(h.address).includes(q));
     const dbCount = filtered.filter(h => h.source === "DB").length;
-    statusEl.textContent = `周辺候補: ${filtered.length}件（DB:${dbCount} / OSM:${filtered.length - dbCount}）`;
+    const histCount = filtered.filter(h => h.source === "履歴DB").length;
+    statusEl.textContent = `周辺候補: ${filtered.length}件（DB:${dbCount} / 履歴座標:${histCount}・OSM無効）`;
     listEl.innerHTML = filtered.map(h => {
       const distTxt = h.dist >= 1000 ? (h.dist / 1000).toFixed(1) + "km" : h.dist + "m";
       const badgeCls = h.source === "DB" ? "gps-source-badge" : "gps-source-badge osm";
@@ -2899,10 +2882,14 @@ function renderPicker() {
   }).join("");
   bindMachineCandEvents();
 }
+
 function chooseHallFromGps(name, address = "") {
   const hit = gpsHalls.find(h => h.name === name);
-  const coords = lastCoords ? { lat: lastCoords.lat, lon: lastCoords.lon } : {};
-  if (!meta.halls.some(x => x.name === name)) {
+  const coords = (hit && typeof hit.lat === "number" && typeof hit.lon === "number")
+    ? { lat: hit.lat, lon: hit.lon }
+    : (lastCoords ? { lat: lastCoords.lat, lon: lastCoords.lon } : {});
+  const existing = meta.halls.find(x => x.name === name);
+  if (!existing) {
     const maxOrd = meta.halls.reduce((m, x) => Math.max(m, x.order ?? -1), -1);
     meta.halls.push({
       name,
@@ -2913,6 +2900,13 @@ function chooseHallFromGps(name, address = "") {
       lastUsed: Date.now(),
       order: maxOrd + 1
     });
+    saveMeta();
+  } else {
+    if (!existing.address && (address || hit?.address)) existing.address = address || hit.address;
+    if ((typeof existing.lat !== "number" || typeof existing.lon !== "number") && hit && typeof hit.lat === "number" && typeof hit.lon === "number") {
+      existing.lat = hit.lat;
+      existing.lon = hit.lon;
+    }
     saveMeta();
   }
   chooseHall(name);
