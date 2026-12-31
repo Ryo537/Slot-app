@@ -1122,6 +1122,43 @@
   }
   .ym-ok-btn:active { background: #c5c9ce; }
 
+
+  /* ホール並び替え（長押し / ⠿ハンドル） */
+  .hall-drag-card {
+    position: relative;
+    user-select: none;
+    -webkit-user-select: none;
+    transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+  }
+  .hall-drag-card.dragging {
+    opacity: 0.96;
+    z-index: 40;
+    border-color: var(--accent);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.72);
+    background: #1a2430;
+    transition: none;
+  }
+  .drag-handle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    color: #9aa3ad;
+    font-size: 18px;
+    line-height: 1;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    flex-shrink: 0;
+  }
+  .drag-handle:active {
+    cursor: grabbing;
+    color: #ffffff;
+    background: #222832;
+  }
+
 </style>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
@@ -2278,16 +2315,167 @@ function setHallSortMode(mode) {
 
 function renderHallsTab() {
   const sorted = getSortedHalls();
-  document.getElementById("hallsContent").innerHTML = sorted.map((h, i) => `
-    <div class="list-card">
-      <div><strong>${escapeHtml(h.name)}</strong><div class="cand-sub">使用回数: ${h.count || 0}</div></div>
+  const container = document.getElementById("hallsContent");
+  container.innerHTML = sorted.map(h => `
+    <div class="list-card hall-drag-card" data-name="${escapeHtml(h.name)}" data-fav="${h.fav ? "1" : "0"}">
+      <div style="min-width:0;padding-right:8px;">
+        <strong>${escapeHtml(h.name)}</strong>
+        <div class="cand-sub">使用回数: ${h.count || 0}</div>
+      </div>
       <div class="hall-actions">
-        <button type="button" class="ord-btn" ${(i === 0 || Boolean(sorted[i - 1].fav) !== Boolean(h.fav)) ? "disabled" : ""} onclick="moveHallOrder('${escapeJs(h.name)}', -1)">↑</button>
-        <button type="button" class="ord-btn" ${(i === sorted.length - 1 || Boolean(sorted[i + 1].fav) !== Boolean(h.fav)) ? "disabled" : ""} onclick="moveHallOrder('${escapeJs(h.name)}', 1)">↓</button>
-        <span class="star" onclick="toggleFav('hall', '${escapeJs(h.name)}'); renderHallsTab();">${h.fav ? "★" : "☆"}</span>
+        <span class="star" onclick="event.stopPropagation(); toggleFav('hall', '${escapeJs(h.name)}'); renderHallsTab();">${h.fav ? "★" : "☆"}</span>
+        <span class="drag-handle" title="ドラッグで並び替え" aria-label="ドラッグで並び替え">⠿</span>
       </div>
     </div>
   `).join("");
+  bindHallTabDragEvents();
+}
+
+function bindHallTabDragEvents() {
+  const container = document.getElementById("hallsContent");
+  if (!container) return;
+
+  const LONG_PRESS_MS = 350;
+  let draggingEl = null;
+  let dragGroupFav = null;
+  let startY = 0;
+  let lastY = 0;
+  let pressTimer = null;
+  let activePointerId = null;
+
+  const clearTimer = () => {
+    if (pressTimer) {
+      clearTimeout(pressTimer);
+      pressTimer = null;
+    }
+  };
+
+  const resetCardStyles = () => {
+    container.querySelectorAll(".hall-drag-card").forEach(el => {
+      el.classList.remove("dragging");
+      el.style.transform = "";
+    });
+  };
+
+  const startDrag = (card, clientY, pointerId) => {
+    draggingEl = card;
+    dragGroupFav = card.dataset.fav;
+    startY = clientY;
+    lastY = clientY;
+    activePointerId = pointerId;
+    card.classList.add("dragging");
+    if (navigator.vibrate) {
+      try { navigator.vibrate(15); } catch {}
+    }
+  };
+
+  const finishDrag = () => {
+    clearTimer();
+    if (!draggingEl) {
+      activePointerId = null;
+      return;
+    }
+    const card = draggingEl;
+    draggingEl = null;
+    activePointerId = null;
+    card.classList.remove("dragging");
+    card.style.transform = "";
+
+    const orderedNames = Array.from(container.querySelectorAll(".hall-drag-card")).map(el => el.dataset.name);
+    ensureHallOrder();
+    orderedNames.forEach((name, idx) => {
+      const h = meta.halls.find(x => x.name === name);
+      if (h) h.order = idx;
+    });
+    hallSortMode = "manual";
+    saveMeta();
+    renderHallsTab();
+  };
+
+  container.querySelectorAll(".hall-drag-card").forEach(card => {
+    const handle = card.querySelector(".drag-handle");
+
+    const onPointerDown = (e, immediate) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      if (!immediate && e.target.closest(".star")) return;
+      startY = e.clientY;
+      lastY = e.clientY;
+      activePointerId = e.pointerId;
+      clearTimer();
+      if (immediate) {
+        e.preventDefault();
+        try { card.setPointerCapture(e.pointerId); } catch {}
+        startDrag(card, e.clientY, e.pointerId);
+      } else {
+        pressTimer = setTimeout(() => {
+          pressTimer = null;
+          startDrag(card, lastY, activePointerId);
+        }, LONG_PRESS_MS);
+      }
+    };
+
+    if (handle) {
+      handle.addEventListener("pointerdown", e => {
+        e.stopPropagation();
+        onPointerDown(e, true);
+      });
+    }
+
+    card.addEventListener("pointerdown", e => {
+      if (e.target.closest(".drag-handle")) return;
+      onPointerDown(e, false);
+    });
+
+    card.addEventListener("pointermove", e => {
+      if (activePointerId !== e.pointerId) return;
+      lastY = e.clientY;
+
+      if (!draggingEl) {
+        if (Math.abs(e.clientY - startY) > 10) clearTimer();
+        return;
+      }
+
+      e.preventDefault();
+      const dy = e.clientY - startY;
+      draggingEl.style.transform = `translateY(${dy}px)`;
+
+      const siblings = Array.from(container.querySelectorAll(".hall-drag-card"))
+        .filter(el => el !== draggingEl && el.dataset.fav === dragGroupFav);
+
+      for (const sib of siblings) {
+        const rect = sib.getBoundingClientRect();
+        const midY = rect.top + rect.height / 2;
+        if (dy > 0 && e.clientY > midY && sib.compareDocumentPosition(draggingEl) & Node.DOCUMENT_POSITION_PRECEDING) {
+          sib.after(draggingEl);
+          startY = e.clientY;
+          draggingEl.style.transform = "translateY(0px)";
+          break;
+        }
+        if (dy < 0 && e.clientY < midY && sib.compareDocumentPosition(draggingEl) & Node.DOCUMENT_POSITION_FOLLOWING) {
+          sib.before(draggingEl);
+          startY = e.clientY;
+          draggingEl.style.transform = "translateY(0px)";
+          break;
+        }
+      }
+    }, { passive: false });
+
+    const onUp = e => {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
+      finishDrag();
+    };
+    card.addEventListener("pointerup", onUp);
+    card.addEventListener("pointercancel", () => {
+      clearTimer();
+      resetCardStyles();
+      draggingEl = null;
+      activePointerId = null;
+    });
+
+    card.addEventListener("contextmenu", e => {
+      if (draggingEl) e.preventDefault();
+    });
+  });
 }
 function renderMachinesTab() {
   const sorted = [...meta.machines].sort((a, b) => (b.fav - a.fav) || (b.count - a.count));
