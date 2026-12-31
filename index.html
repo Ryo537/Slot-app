@@ -1244,15 +1244,15 @@
     <div class="row">
       <div class="label">ホール</div>
       <button type="button" class="pill-btn" onclick="openPicker('hall')">
-        <span id="hallLabel" class="val-trunc">スロットキング南浦和</span>
+        <span id="hallLabel" class="val-trunc">ホールを選択</span>
         <span class="hint">検索 / GPS</span>
       </button>
     </div>
     <div class="row">
       <div class="label">機種</div>
       <button type="button" class="pill-btn" onclick="openPicker('machine')">
-        <span id="machineLabel" class="val-trunc">バーサスリヴァイズ</span>
-        <span id="machineHint" class="hint">スロット / 検索</span>
+        <span id="machineLabel" class="val-trunc">機種を選択</span>
+        <span id="machineHint" class="hint">検索</span>
       </button>
     </div>
     <div class="row money-row">
@@ -1547,9 +1547,9 @@ let lastCoords = null;
 let gpsLoading = false;
 let gpsError = "";
 
-let selectedHall = meta.halls[0]?.name || "";
-let selectedMachine = meta.machines[0]?.name || "";
-let selectedMachineType = meta.machines[0]?.type || "slot";
+let selectedHall = "";
+let selectedMachine = "";
+let selectedMachineType = "slot";
 let selectedTags = [];
 let draftTags = [];
 
@@ -1625,7 +1625,7 @@ function onDisplayBtn() {
 function init() {
   sanitizeMetaMachineNames();
   document.getElementById("date").value = selectedDate;
-  document.getElementById("hallLabel").textContent = selectedHall;
+  document.getElementById("hallLabel").textContent = selectedHall || "ホールを選択";
   syncMachineButton();
   syncTagsButton();
   updateDiff();
@@ -1717,6 +1717,13 @@ function resetToNewRecord(dateIso) {
   document.getElementById("saveBtn").textContent = "保存";
   document.getElementById("deleteEditBtn").style.display = "none";
   document.getElementById("date").value = dateIso || selectedDate;
+
+  selectedHall = "";
+  document.getElementById("hallLabel").textContent = "ホールを選択";
+  selectedMachine = "";
+  selectedMachineType = "slot";
+  syncMachineButton();
+
   document.getElementById("invest").value = "0";
   document.getElementById("returnVal").value = "0";
   document.getElementById("investCho").checked = false;
@@ -2656,8 +2663,13 @@ function confirmTagModal() { selectedTags = [...draftTags]; syncTagsButton(); cl
 
 /* 検索モーダル */
 function syncMachineButton() {
-  document.getElementById("machineLabel").textContent = selectedMachine;
-  document.getElementById("machineHint").textContent = `${typeLabel(selectedMachineType)} / 検索`;
+  if (!selectedMachine) {
+    document.getElementById("machineLabel").textContent = "機種を選択";
+    document.getElementById("machineHint").textContent = "検索";
+  } else {
+    document.getElementById("machineLabel").textContent = selectedMachine;
+    document.getElementById("machineHint").textContent = `${typeLabel(selectedMachineType)} / 検索`;
+  }
 }
 function normalize(str) { return (str || "").toLowerCase().normalize("NFKC").replace(/\s+/g, ""); }
 function isLikelyFoodOrOther(name) {
@@ -2666,6 +2678,7 @@ function isLikelyFoodOrOther(name) {
 }
 function openPicker(type) {
   currentPicker = type;
+  if (type === "hall") hallTab = "saved";
   if (type === "machine") machineType = selectedMachineType === "pachi" ? "pachi" : "slot";
   const input = document.getElementById("pickerSearch");
   input.value = "";
@@ -2686,7 +2699,6 @@ function renderTabs() {
     if (gpsBtn) gpsBtn.style.display = "inline-block";
     tabs.innerHTML = `
       <button class="sub-tab ${hallTab === "saved" ? "active" : ""}" onclick="setHallTab('saved')">登録済み・履歴</button>
-      <button class="sub-tab ${hallTab === "gps" ? "active" : ""}" onclick="setHallTab('gps')">GPS周辺検索</button>
       ${hallTab === "saved" ? `
         <button class="sub-tab ${hallSortMode === "manual" ? "active" : ""}" onclick="setHallSortMode('manual')">手動順</button>
         <button class="sub-tab ${hallSortMode === "count" ? "active" : ""}" onclick="setHallSortMode('count')">回数順</button>
@@ -3022,9 +3034,8 @@ function deleteHallFromPicker(name) {
   meta.halls = meta.halls.filter(x => x.name !== name);
   saveMeta();
   if (selectedHall === name) {
-    const next = meta.halls[0];
-    selectedHall = next ? next.name : "";
-    document.getElementById("hallLabel").textContent = selectedHall || "ホールを選択";
+    selectedHall = "";
+    document.getElementById("hallLabel").textContent = "ホールを選択";
   }
   renderPicker();
   showToast(`「${name}」を削除しました`);
@@ -3093,9 +3104,8 @@ function deleteMachineFromPicker(name, type) {
   meta.machines = meta.machines.filter(x => !(x.name === name && (x.type || "slot") === t));
   saveMeta();
   if (selectedMachine === name && selectedMachineType === t) {
-    const next = meta.machines[0];
-    selectedMachine = next ? next.name : "";
-    selectedMachineType = next ? (next.type || "slot") : "slot";
+    selectedMachine = "";
+    selectedMachineType = "slot";
     syncMachineButton();
   }
   renderPicker();
