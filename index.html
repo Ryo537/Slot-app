@@ -1368,7 +1368,8 @@
     <div class="modal-foot">
       <button type="button" id="googleSearchBtn" class="mini-btn" style="height:36px;" onclick="searchOnGoogle()">Googleで検索</button>
       <button type="button" id="mapSearchBtn" class="mini-btn" style="height:36px;display:none;" onclick="searchOnMaps()">マップで周辺</button>
-      <button type="button" class="mini-btn accent" style="flex:1;height:36px;min-width:140px;" onclick="selectTypedNew()">この名前で登録・選択</button>
+      <button type="button" id="gpsSearchBtn" class="mini-btn accent" style="height:36px;display:none;" onclick="fetchNearbyHalls()">GPS検索</button>
+      <button type="button" class="mini-btn accent" style="flex:1;height:36px;min-width:110px;" onclick="selectTypedNew()">登録・選択</button>
     </div>
   </div>
 </div>
@@ -2678,9 +2679,11 @@ function renderTabs() {
   const tabs = document.getElementById("pickerTabs");
   const googleBtn = document.getElementById("googleSearchBtn");
   const mapBtn = document.getElementById("mapSearchBtn");
+  const gpsBtn = document.getElementById("gpsSearchBtn");
   if (currentPicker === "hall") {
     googleBtn.textContent = "Googleで検索";
     mapBtn.style.display = "inline-block";
+    if (gpsBtn) gpsBtn.style.display = "inline-block";
     tabs.innerHTML = `
       <button class="sub-tab ${hallTab === "saved" ? "active" : ""}" onclick="setHallTab('saved')">登録済み・履歴</button>
       <button class="sub-tab ${hallTab === "gps" ? "active" : ""}" onclick="setHallTab('gps')">GPS周辺検索</button>
@@ -2696,6 +2699,7 @@ function renderTabs() {
   } else {
     googleBtn.textContent = machineType === "pachi" ? "パチンコ検索" : "スロット検索";
     mapBtn.style.display = "none";
+    if (gpsBtn) gpsBtn.style.display = "none";
     tabs.innerHTML = `
       <button class="sub-tab ${machineType === "slot" ? "active" : ""}" onclick="setMachineType('slot')">スロット</button>
       <button class="sub-tab ${machineType === "pachi" ? "active" : ""}" onclick="setMachineType('pachi')">パチンコ</button>
