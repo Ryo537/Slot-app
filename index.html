@@ -2776,7 +2776,10 @@ function buildLocalGpsCandidates(lat, lon) {
     }
   }
 
-  return Array.from(map.values()).sort((a, b) => a.dist - b.dist).slice(0, 50);
+  return Array.from(map.values())
+    .filter(h => h.dist <= 5000)
+    .sort((a, b) => a.dist - b.dist)
+    .slice(0, 50);
 }
 
 function saveCurrentCoordsToHall(name) {
@@ -2824,7 +2827,7 @@ async function fetchNearbyHalls() {
     const { latitude: lat, longitude: lon } = pos.coords;
     lastCoords = { lat, lon };
     gpsHalls = buildLocalGpsCandidates(lat, lon);
-    gpsError = gpsHalls.length ? "" : "座標登録済みのホールがありません。「現在地を座標登録」で追加してください。";
+    gpsError = gpsHalls.length ? "" : "5km以内に座標登録済みのホールがありません。「現在地を座標登録」で追加してください。";
     gpsLoading = false;
     renderPicker();
   }, () => {
@@ -2844,7 +2847,7 @@ function renderPicker() {
     const filtered = gpsHalls.filter(h => !q || normalize(h.name).includes(q) || normalize(h.address).includes(q));
     const dbCount = filtered.filter(h => h.source === "DB").length;
     const histCount = filtered.filter(h => h.source === "履歴DB").length;
-    statusEl.textContent = `周辺候補: ${filtered.length}件（DB:${dbCount} / 履歴座標:${histCount}・OSM無効）`;
+    statusEl.textContent = `周辺候補(5km以内): ${filtered.length}件（DB:${dbCount} / 履歴座標:${histCount}・OSM無効）`;
     listEl.innerHTML = filtered.map(h => {
       const distTxt = h.dist >= 1000 ? (h.dist / 1000).toFixed(1) + "km" : h.dist + "m";
       const badgeCls = h.source === "DB" ? "gps-source-badge" : "gps-source-badge osm";
