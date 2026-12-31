@@ -2244,16 +2244,17 @@ function getSortedHalls() {
   if (hallSortMode === "count") {
     return list.sort((a, b) => (b.fav - a.fav) || (b.count - a.count) || ((b.lastUsed || 0) - (a.lastUsed || 0)));
   }
-  return list.sort((a, b) => (a.order ?? 999999) - (b.order ?? 999999));
+  return list.sort((a, b) => (b.fav - a.fav) || ((a.order ?? 999999) - (b.order ?? 999999)));
 }
 
 function moveHallOrder(name, delta) {
   ensureHallOrder();
-  const sorted = [...meta.halls].sort((a, b) => (a.order ?? 999999) - (b.order ?? 999999));
+  const sorted = [...meta.halls].sort((a, b) => (b.fav - a.fav) || ((a.order ?? 999999) - (b.order ?? 999999)));
   const idx = sorted.findIndex(h => h.name === name);
   if (idx === -1) return;
   const targetIdx = idx + delta;
   if (targetIdx < 0 || targetIdx >= sorted.length) return;
+  if (Boolean(sorted[idx].fav) !== Boolean(sorted[targetIdx].fav)) return;
   const tmp = sorted[idx];
   sorted[idx] = sorted[targetIdx];
   sorted[targetIdx] = tmp;
@@ -2288,8 +2289,8 @@ function renderHallsTab() {
     <div class="list-card">
       <div><strong>${escapeHtml(h.name)}</strong><div class="cand-sub">使用回数: ${h.count || 0}</div></div>
       <div class="hall-actions">
-        <button type="button" class="ord-btn" ${i === 0 ? "disabled" : ""} onclick="moveHallOrder('${escapeJs(h.name)}', -1)">↑</button>
-        <button type="button" class="ord-btn" ${i === sorted.length - 1 ? "disabled" : ""} onclick="moveHallOrder('${escapeJs(h.name)}', 1)">↓</button>
+        <button type="button" class="ord-btn" ${(i === 0 || Boolean(sorted[i - 1].fav) !== Boolean(h.fav)) ? "disabled" : ""} onclick="moveHallOrder('${escapeJs(h.name)}', -1)">↑</button>
+        <button type="button" class="ord-btn" ${(i === sorted.length - 1 || Boolean(sorted[i + 1].fav) !== Boolean(h.fav)) ? "disabled" : ""} onclick="moveHallOrder('${escapeJs(h.name)}', 1)">↓</button>
         <span class="star" onclick="toggleFav('hall', '${escapeJs(h.name)}'); renderHallsTab();">${h.fav ? "★" : "☆"}</span>
       </div>
     </div>
@@ -2561,8 +2562,8 @@ function renderPicker() {
     const filtered = orderedAll.filter(i => !q || normalize(i.name).includes(q));
     statusEl.textContent = `登録済みホール: ${filtered.length}件${hallReorderMode ? "（↑↓で手動並び替え中）" : ""}`;
     listEl.innerHTML = filtered.map((i, idx) => {
-      const canUp = hallSortMode === "manual" && !q && idx > 0;
-      const canDown = hallSortMode === "manual" && !q && idx < filtered.length - 1;
+      const canUp = hallSortMode === "manual" && !q && idx > 0 && Boolean(filtered[idx - 1].fav) === Boolean(i.fav);
+      const canDown = hallSortMode === "manual" && !q && idx < filtered.length - 1 && Boolean(filtered[idx + 1].fav) === Boolean(i.fav);
       const reorderBtns = hallReorderMode ? `
         <button type="button" class="ord-btn" ${canUp ? "" : "disabled"} onclick="event.stopPropagation(); moveHallOrder('${escapeJs(i.name)}', -1);">↑</button>
         <button type="button" class="ord-btn" ${canDown ? "" : "disabled"} onclick="event.stopPropagation(); moveHallOrder('${escapeJs(i.name)}', 1);">↓</button>
