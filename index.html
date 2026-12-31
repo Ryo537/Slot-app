@@ -866,8 +866,6 @@
     flex-wrap: wrap;
   }
 
-
-
   .more-btn {
     background: transparent;
     color: #e6edf5;
@@ -1334,8 +1332,6 @@
   </div>
 </div>
 
-
-
 <div id="moreMenu" class="more-menu-backdrop" onclick="if(event.target===this)closeMoreMenu()">
   <div class="more-menu-card">
     <div class="more-menu-grid">
@@ -1362,7 +1358,6 @@
     <button type="button" class="action-sheet-cancel" onclick="closeRecordSheet()">キャンセル</button>
   </div>
 </div>
-
 
 <!-- 分析詳細モーダル -->
 <div id="statsDetailModal" class="pb-detail-backdrop" onclick="if(event.target===this)closeStatsDetail()">
@@ -1826,7 +1821,6 @@ function buildMonthGridHtml(year, month) {
     const autumnD = calcAutumnEquinoxDay(y);
     map[`${y}-09-${String(autumnD).padStart(2, "0")}`] = "秋分の日";
 
-    // 振替休日（祝日が日曜の場合、直後の祝日でない平日）
     const dates = Object.keys(map).sort();
     for (const iso of dates) {
       const [yy, mm, dd] = iso.split("-").map(Number);
@@ -1844,7 +1838,6 @@ function buildMonthGridHtml(year, month) {
       }
     }
 
-    // 国民の休日（祝日と祝日に挟まれた平日）
     const allHolidayKeys = new Set(Object.keys(map));
     const startDt = new Date(y, 0, 1);
     const endDt = new Date(y, 11, 31);
@@ -2469,7 +2462,6 @@ function openPicker(type) {
   document.getElementById("pickerModal").classList.add("open");
   pushAppHistoryState("modal:openPicker");
   renderPicker();
-  setTimeout(() => input.focus(), 50);
 }
 function closePicker() { document.getElementById("pickerModal").classList.remove("open"); }
 function renderTabs() {
@@ -3134,7 +3126,6 @@ function importCSV(ev) {
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
 function escapeJs(s) { return String(s).replace(/\\/g, "\\\\").replace(/'/g, "\\'"); }
 
-
 function setupCalendarSwipe() {
   const board = document.getElementById("calBoard");
   const track = document.getElementById("calTrack");
@@ -3193,7 +3184,7 @@ function setupCalendarSwipe() {
     const endX = e.changedTouches?.[0]?.clientX ?? (startX + dx);
     const totalDx = isHorizontal ? (endX - startX) : 0;
     const elapsed = Math.max(1, performance.now() - startTime);
-    const velocity = Math.abs(totalDx) / elapsed; // px/ms
+    const velocity = Math.abs(totalDx) / elapsed;
     const width = board.clientWidth || 360;
 
     const shouldCommit = isHorizontal && (Math.abs(totalDx) > width * 0.24 || (Math.abs(totalDx) > 36 && velocity > 0.45));
@@ -3225,7 +3216,6 @@ function setupCalendarSwipe() {
   board.addEventListener("touchend", finishSwipe, { passive: true });
   board.addEventListener("touchcancel", finishSwipe, { passive: true });
 }
-
 
 const YM_ROW_H = 52;
 let ymYearsList = [];
@@ -3284,7 +3274,6 @@ function confirmYmPicker() {
   closeYmPicker();
   renderCalendar();
 }
-
 
 /* 分析詳細モーダル（全項目ドリルダウン＋推移グラフ） */
 let statsDetailChartOn = true;
@@ -3469,7 +3458,6 @@ function openRecordFromDetail(id) {
   closeStatsDetail();
   openEditRecord(id);
 }
-
 
 /* 完全バックアップ（JSON エクスポート／インポート） */
 function openBackupModal() {
