@@ -1159,6 +1159,24 @@
     background: #222832;
   }
 
+
+  .gps-source-badge {
+    display: inline-block;
+    font-size: 9.5px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    margin-left: 6px;
+    background: #1a2d3a;
+    color: #7ee2ff;
+    border: 1px solid #2b677c;
+    vertical-align: middle;
+  }
+  .gps-source-badge.osm {
+    background: #22262e;
+    color: #b7c2d0;
+    border-color: #3c4554;
+  }
+
 </style>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
@@ -2700,29 +2718,138 @@ function calcDistanceMeters(lat1, lon1, lat2, lon2) {
   const a = Math.sin(toRad(lat2 - lat1) / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(toRad(lon2 - lon1) / 2) ** 2;
   return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
 }
+const BUILTIN_HALL_DB = [
+  { name: "新橋トップス", address: "東京都港区新橋3-17-3", lat: 35.6657, lon: 139.7574 },
+  { name: "新橋トップス2", address: "東京都港区新橋3-17-3 ペリカン第3ビルB1F", lat: 35.6658, lon: 139.7576 },
+  { name: "ビックディッパー新橋1号店", address: "東京都港区新橋3-12-3 アスティルビルB1F", lat: 35.6663, lon: 139.7579 },
+  { name: "ビックディッパー新橋2号店", address: "東京都港区新橋2-8-12 ミクニ新橋第2ビル", lat: 35.6673, lon: 139.7575 },
+  { name: "新橋UNO", address: "東京都港区新橋3-20-1 TOWA J'sビル", lat: 35.6653, lon: 139.7568 },
+  { name: "シルバースター新橋", address: "東京都港区新橋2-16-1", lat: 35.6666, lon: 139.7586 },
+  { name: "キングイーグルズアネックス", address: "東京都港区新橋2-8-12 ミクニ新橋第2ビル", lat: 35.6673, lon: 139.7575 },
+  { name: "エスタディオ新橋", address: "東京都港区新橋2-18-2 新橋東口B&Vビル", lat: 35.6669, lon: 139.7591 },
+  { name: "ガイア新橋銀座口店", address: "東京都港区新橋1-18-17", lat: 35.6683, lon: 139.7588 },
+  { name: "スロットキング南浦和", address: "埼玉県さいたま市南区南浦和2-38-1", lat: 35.8364, lon: 139.6677 },
+  { name: "パラッツォ川越", address: "埼玉県川越市脇田本町15-13", lat: 35.9077, lon: 139.4828 },
+  { name: "UNO上福岡", address: "埼玉県ふじみ野市霞ヶ丘1-2-27", lat: 35.8756, lon: 139.5153 },
+  { name: "南浦和ベルシティ", address: "埼玉県さいたま市南区南浦和2-39-14", lat: 35.8361, lon: 139.6686 },
+  { name: "ジュラク王子", address: "東京都北区王子1-12-4", lat: 35.7561, lon: 139.7385 },
+  { name: "ビッグアップル.秋葉原", address: "東京都千代田区外神田1-14-1", lat: 35.7008, lon: 139.7720 },
+  { name: "楽園大宮店", address: "埼玉県さいたま市大宮区桜木町2-3", lat: 35.9056, lon: 139.6215 },
+  { name: "コーシン神田店", address: "東京都千代田区鍛冶町1-7-11", lat: 35.6914, lon: 139.7717 }
+];
+
+const HALL_REGEX_EXTRA = "パチンコ|スロット|パーラー|マルハン|ダイナム|キコーナ|エスパス|PIA|楽園|UNO|ビックディッパー|エスタディオ|ガイア|キングイーグルズ|トップス|シルバー|ジュラク|パラッツォ|ベルシティ|アイランド|アラジン|オーパス|ZENT|123|タイホー|MGM|コンサートホール|やすだ|グランキコーナ|ピーアーク";
+
+function formatOsmAddress(tags = {}) {
+  const parts = [
+    tags["addr:province"],
+    tags["addr:city"],
+    tags["addr:suburb"] || tags["addr:quarter"],
+    tags["addr:street"],
+    tags["addr:housenumber"]
+  ].filter(Boolean);
+  return tags["addr:full"] || parts.join("");
+}
+
+function mergeGpsCandidates(lat, lon, osmElements, radiusMeters) {
+  const map = new Map();
+  const makeKey = name => normalize(name).replace(/[・．.\-ー]/g, "");
+
+  // 1. 同梱DB（座標あり）
+  for (const h of BUILTIN_HALL_DB) {
+    const dist = calcDistanceMeters(lat, lon, h.lat, h.lon);
+    if (dist <= Math.max(radiusMeters, 3500)) {
+      map.set(makeKey(h.name), {
+        name: h.name,
+        address: h.address || "",
+        dist,
+        source: "DB"
+      });
+    }
+  }
+
+  // 2. 過去利用ホール（meta.halls に座標があれば反映）
+  for (const h of (meta.halls || [])) {
+    if (typeof h.lat === "number" && typeof h.lon === "number") {
+      const dist = calcDistanceMeters(lat, lon, h.lat, h.lon);
+      if (dist <= Math.max(radiusMeters, 3500)) {
+        const k = makeKey(h.name);
+        if (!map.has(k) || dist < map.get(k).dist) {
+          map.set(k, { name: h.name, address: h.address || "履歴登録", dist, source: "DB" });
+        }
+      }
+    }
+  }
+
+  // 3. OpenStreetMap (Overpass)
+  for (const el of (osmElements || [])) {
+    const name = el.tags?.name;
+    if (!name || isLikelyFoodOrOther(name)) continue;
+    const elLat = el.lat ?? el.center?.lat;
+    const elLon = el.lon ?? el.center?.lon;
+    if (elLat == null || elLon == null) continue;
+    const dist = calcDistanceMeters(lat, lon, elLat, elLon);
+    const k = makeKey(name);
+    const addr = formatOsmAddress(el.tags);
+    if (!map.has(k)) {
+      map.set(k, { name, address: addr, dist, source: "OSM" });
+    } else {
+      const cur = map.get(k);
+      if (!cur.address && addr) cur.address = addr;
+      if (dist < cur.dist) cur.dist = dist;
+    }
+  }
+
+  return Array.from(map.values()).sort((a, b) => a.dist - b.dist).slice(0, 50);
+}
+
+async function queryOverpassRadius(lat, lon, radius) {
+  const query = `[out:json][timeout:18];(` +
+    `node["amenity"="casino"](around:${radius},${lat},${lon});` +
+    `way["amenity"="casino"](around:${radius},${lat},${lon});` +
+    `node["leisure"="adult_gaming_centre"](around:${radius},${lat},${lon});` +
+    `way["leisure"="adult_gaming_centre"](around:${radius},${lat},${lon});` +
+    `node["name"~"${HALL_REGEX_EXTRA}",i](around:${radius},${lat},${lon});` +
+    `way["name"~"${HALL_REGEX_EXTRA}",i](around:${radius},${lat},${lon});` +
+    `);out center tags;`;
+  const res = await fetch("https://overpass-api.de/api/interpreter", { method: "POST", body: query });
+  if (!res.ok) throw new Error("Overpass HTTP " + res.status);
+  const data = await res.json();
+  return data.elements || [];
+}
+
 async function fetchNearbyHalls() {
   if (!navigator.geolocation) { gpsError = "GPS非対応です。"; renderPicker(); return; }
   hallTab = "gps"; gpsLoading = true; gpsError = ""; renderTabs(); renderPicker();
   navigator.geolocation.getCurrentPosition(async pos => {
     const { latitude: lat, longitude: lon } = pos.coords;
     lastCoords = { lat, lon };
-    const query = `[out:json][timeout:15];(node["amenity"="casino"](around:2500,${lat},${lon});way["amenity"="casino"](around:2500,${lat},${lon});node["leisure"="adult_gaming_centre"](around:2500,${lat},${lon});node["name"~"パチンコ|スロット|パーラー|マルハン|ダイナム|キコーナ|エスパス|PIA|楽園",i](around:2500,${lat},${lon}););out center;`;
+    let osmElements = [];
+    let usedRadius = 1500;
     try {
-      const res = await fetch("https://overpass-api.de/api/interpreter", { method: "POST", body: query });
-      const data = await res.json();
-      const map = new Map();
-      for (const el of (data.elements || [])) {
-        const name = el.tags?.name;
-        if (!name || isLikelyFoodOrOther(name)) continue;
-        const elLat = el.lat ?? el.center?.lat, elLon = el.lon ?? el.center?.lon;
-        if (elLat == null || elLon == null) continue;
-        const dist = calcDistanceMeters(lat, lon, elLat, elLon);
-        if (!map.has(name) || dist < map.get(name).dist) map.set(name, { name, dist });
+      osmElements = await queryOverpassRadius(lat, lon, 1500);
+      let merged = mergeGpsCandidates(lat, lon, osmElements, 1500);
+      if (merged.length < 8) {
+        usedRadius = 3500;
+        const extra = await queryOverpassRadius(lat, lon, 3500);
+        osmElements = osmElements.concat(extra);
+        merged = mergeGpsCandidates(lat, lon, osmElements, 3500);
       }
-      gpsHalls = Array.from(map.values()).sort((a, b) => a.dist - b.dist);
+      gpsHalls = merged;
       if (!gpsHalls.length) gpsError = "候補なし。「マップで周辺」をご利用ください。";
-    } catch { gpsError = "通信エラー。「マップで周辺」をご利用ください。"; }
-    finally { gpsLoading = false; renderPicker(); }
+      else gpsError = "";
+    } catch {
+      const fallback = mergeGpsCandidates(lat, lon, [], 3500);
+      if (fallback.length) {
+        gpsHalls = fallback;
+        gpsError = "";
+      } else {
+        gpsError = "通信エラー。「マップで周辺」をご利用ください。";
+      }
+    } finally {
+      gpsLoading = false;
+      renderPicker();
+    }
   }, () => { gpsLoading = false; gpsError = "位置情報を取得できませんでした。"; renderPicker(); }, { enableHighAccuracy: true, timeout: 10000 });
 }
 function renderPicker() {
@@ -2730,11 +2857,22 @@ function renderPicker() {
   const statusEl = document.getElementById("pickerStatus");
   const listEl = document.getElementById("pickerList");
   if (currentPicker === "hall" && hallTab === "gps") {
-    if (gpsLoading) { statusEl.textContent = "検索中..."; listEl.innerHTML = ""; return; }
+    if (gpsLoading) { statusEl.textContent = "周辺ホールを検索中（DB + OSM）..."; listEl.innerHTML = ""; return; }
     if (gpsError) { statusEl.textContent = gpsError; listEl.innerHTML = ""; return; }
-    const filtered = gpsHalls.filter(h => !q || normalize(h.name).includes(q));
-    statusEl.textContent = `周辺候補: ${filtered.length}件`;
-    listEl.innerHTML = filtered.map(h => `<div class="cand" onclick="chooseHallFromGps('${escapeJs(h.name)}')"><div><div>${escapeHtml(h.name)}</div><div class="cand-sub">約 ${h.dist >= 1000 ? (h.dist/1000).toFixed(1)+"km" : h.dist+"m"}</div></div><span style="color:var(--accent);">選択</span></div>`).join("");
+    const filtered = gpsHalls.filter(h => !q || normalize(h.name).includes(q) || normalize(h.address).includes(q));
+    const dbCount = filtered.filter(h => h.source === "DB").length;
+    statusEl.textContent = `周辺候補: ${filtered.length}件（DB:${dbCount} / OSM:${filtered.length - dbCount}）`;
+    listEl.innerHTML = filtered.map(h => {
+      const distTxt = h.dist >= 1000 ? (h.dist / 1000).toFixed(1) + "km" : h.dist + "m";
+      const badgeCls = h.source === "DB" ? "gps-source-badge" : "gps-source-badge osm";
+      return `<div class="cand" onclick="chooseHallFromGps('${escapeJs(h.name)}', '${escapeJs(h.address || "")}')">` +
+        `<div style="min-width:0;">` +
+          `<div>${escapeHtml(h.name)}<span class="${badgeCls}">${h.source}</span></div>` +
+          `<div class="cand-sub">約 ${distTxt}${h.address ? " ・ " + escapeHtml(h.address) : ""}</div>` +
+        `</div>` +
+        `<span style="color:var(--accent);flex-shrink:0;margin-left:8px;">選択</span>` +
+      `</div>`;
+    }).join("");
     return;
   }
   if (currentPicker === "hall") {
@@ -2761,7 +2899,24 @@ function renderPicker() {
   }).join("");
   bindMachineCandEvents();
 }
-function chooseHallFromGps(name) { if (!meta.halls.some(x => x.name === name)) { const maxOrd = meta.halls.reduce((m, x) => Math.max(m, x.order ?? -1), -1); meta.halls.push({ name, fav: false, count: 0, lastUsed: Date.now(), order: maxOrd + 1 }); saveMeta(); } chooseHall(name); }
+function chooseHallFromGps(name, address = "") {
+  const hit = gpsHalls.find(h => h.name === name);
+  const coords = lastCoords ? { lat: lastCoords.lat, lon: lastCoords.lon } : {};
+  if (!meta.halls.some(x => x.name === name)) {
+    const maxOrd = meta.halls.reduce((m, x) => Math.max(m, x.order ?? -1), -1);
+    meta.halls.push({
+      name,
+      address: address || hit?.address || "",
+      ...coords,
+      fav: false,
+      count: 0,
+      lastUsed: Date.now(),
+      order: maxOrd + 1
+    });
+    saveMeta();
+  }
+  chooseHall(name);
+}
 function toggleFav(kind, name) { const arr = kind === "hall" ? meta.halls : meta.machines; const t = arr.find(x => x.name === name); if (t) { t.fav = !t.fav; saveMeta(); } }
 function chooseHall(name) { selectedHall = name; document.getElementById("hallLabel").textContent = name; closePicker(); }
 let suppressHallClick = false;
