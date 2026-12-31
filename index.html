@@ -848,6 +848,15 @@
   .cand.selected { background: #143544; }
   .cand-sub { font-size: 11px; color: var(--muted); }
   .star { font-size: 18px; color: #f5c542; padding: 0 6px; }
+  .hall-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  .ord-btn {
+    width: 30px; height: 30px; border-radius: 7px;
+    border: 1px solid #485260; background: #222832; color: #e8eff7;
+    font-size: 13px; font-weight: 800; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .ord-btn:active { background: #12485c; border-color: var(--accent); }
+  .ord-btn:disabled { opacity: 0.35; cursor: default; }
   .modal-foot {
     display: flex;
     gap: 6px;
@@ -1475,6 +1484,8 @@ let toastTimer = null;
 
 let currentPicker = null;
 let hallTab = "saved";
+let hallSortMode = "manual"; // "manual" | "count"
+let hallReorderMode = false;
 let machineType = "slot";
 let machineSort = "history";
 let gpsHalls = [];
@@ -2215,12 +2226,72 @@ function renderStats() {
     </div>
   `).join("");
 }
+function ensureHallOrder() {
+  if (!Array.isArray(meta.halls)) return;
+  const hasExplicit = meta.halls.some(h => typeof h.order === "number");
+  if (!hasExplicit) {
+    const sorted = [...meta.halls].sort((a, b) => (b.fav - a.fav) || (b.count - a.count) || ((b.lastUsed || 0) - (a.lastUsed || 0)));
+    sorted.forEach((h, idx) => { h.order = idx; });
+  } else {
+    const sorted = [...meta.halls].sort((a, b) => (a.order ?? 999999) - (b.order ?? 999999) || (b.fav - a.fav) || (b.count - a.count));
+    sorted.forEach((h, idx) => { h.order = idx; });
+  }
+}
+
+function getSortedHalls() {
+  ensureHallOrder();
+  const list = [...meta.halls];
+  if (hallSortMode === "count") {
+    return list.sort((a, b) => (b.fav - a.fav) || (b.count - a.count) || ((b.lastUsed || 0) - (a.lastUsed || 0)));
+  }
+  return list.sort((a, b) => (a.order ?? 999999) - (b.order ?? 999999));
+}
+
+function moveHallOrder(name, delta) {
+  ensureHallOrder();
+  const sorted = [...meta.halls].sort((a, b) => (a.order ?? 999999) - (b.order ?? 999999));
+  const idx = sorted.findIndex(h => h.name === name);
+  if (idx === -1) return;
+  const targetIdx = idx + delta;
+  if (targetIdx < 0 || targetIdx >= sorted.length) return;
+  const tmp = sorted[idx];
+  sorted[idx] = sorted[targetIdx];
+  sorted[targetIdx] = tmp;
+  sorted.forEach((h, i) => { h.order = i; });
+  hallSortMode = "manual";
+  saveMeta();
+  if (currentTab === "halls") renderHallsTab();
+  if (document.getElementById("pickerModal")?.classList.contains("open")) {
+    renderTabs();
+    renderPicker();
+  }
+}
+
+function toggleHallReorderMode() {
+  hallReorderMode = !hallReorderMode;
+  if (hallReorderMode) hallSortMode = "manual";
+  renderTabs();
+  renderPicker();
+  showToast(hallReorderMode ? "↑↓で順番を変更できます" : "並び替えを終了しました");
+}
+
+function setHallSortMode(mode) {
+  hallSortMode = mode;
+  if (mode !== "manual") hallReorderMode = false;
+  renderTabs();
+  renderPicker();
+}
+
 function renderHallsTab() {
-  const sorted = [...meta.halls].sort((a, b) => (b.fav - a.fav) || (b.count - a.count));
-  document.getElementById("hallsContent").innerHTML = sorted.map(h => `
+  const sorted = getSortedHalls();
+  document.getElementById("hallsContent").innerHTML = sorted.map((h, i) => `
     <div class="list-card">
       <div><strong>${escapeHtml(h.name)}</strong><div class="cand-sub">使用回数: ${h.count || 0}</div></div>
-      <span class="star" onclick="toggleFav('hall', '${escapeJs(h.name)}'); renderHallsTab();">${h.fav ? "★" : "☆"}</span>
+      <div class="hall-actions">
+        <button type="button" class="ord-btn" ${i === 0 ? "disabled" : ""} onclick="moveHallOrder('${escapeJs(h.name)}', -1)">↑</button>
+        <button type="button" class="ord-btn" ${i === sorted.length - 1 ? "disabled" : ""} onclick="moveHallOrder('${escapeJs(h.name)}', 1)">↓</button>
+        <span class="star" onclick="toggleFav('hall', '${escapeJs(h.name)}'); renderHallsTab();">${h.fav ? "★" : "☆"}</span>
+      </div>
     </div>
   `).join("");
 }
@@ -2410,7 +2481,13 @@ function renderTabs() {
     tabs.innerHTML = `
       <button class="sub-tab ${hallTab === "saved" ? "active" : ""}" onclick="setHallTab('saved')">登録済み・履歴</button>
       <button class="sub-tab ${hallTab === "gps" ? "active" : ""}" onclick="setHallTab('gps')">GPS周辺検索</button>
-      <button class="mini-btn accent" style="margin-left:auto;" onclick="fetchNearbyHalls()">現在地を再取得</button>
+      ${hallTab === "saved" ? `
+        <button class="sub-tab ${hallSortMode === "manual" ? "active" : ""}" onclick="setHallSortMode('manual')">手動順</button>
+        <button class="sub-tab ${hallSortMode === "count" ? "active" : ""}" onclick="setHallSortMode('count')">回数順</button>
+        <button class="mini-btn ${hallReorderMode ? "accent" : ""}" onclick="toggleHallReorderMode()">${hallReorderMode ? "完了" : "並び替え"}</button>
+      ` : `
+        <button class="mini-btn accent" style="margin-left:auto;" onclick="fetchNearbyHalls()">現在地を再取得</button>
+      `}
     `;
   } else {
     googleBtn.textContent = machineType === "pachi" ? "パチンコ検索" : "スロット検索";
@@ -2480,9 +2557,18 @@ function renderPicker() {
     return;
   }
   if (currentPicker === "hall") {
-    const filtered = meta.halls.filter(i => !q || normalize(i.name).includes(q)).sort((a, b) => (b.fav - a.fav) || (b.count - a.count));
-    statusEl.textContent = `登録済みホール: ${filtered.length}件`;
-    listEl.innerHTML = filtered.map(i => `<div class="cand hall-cand" data-name="${escapeHtml(i.name)}"><div><div>${escapeHtml(i.name)}</div><div class="cand-sub">使用回数: ${i.count || 0}</div></div><span class="star" onclick="event.stopPropagation(); toggleFav('hall', '${escapeJs(i.name)}'); renderPicker();">${i.fav ? "★" : "☆"}</span></div>`).join("");
+    const orderedAll = getSortedHalls();
+    const filtered = orderedAll.filter(i => !q || normalize(i.name).includes(q));
+    statusEl.textContent = `登録済みホール: ${filtered.length}件${hallReorderMode ? "（↑↓で手動並び替え中）" : ""}`;
+    listEl.innerHTML = filtered.map((i, idx) => {
+      const canUp = hallSortMode === "manual" && !q && idx > 0;
+      const canDown = hallSortMode === "manual" && !q && idx < filtered.length - 1;
+      const reorderBtns = hallReorderMode ? `
+        <button type="button" class="ord-btn" ${canUp ? "" : "disabled"} onclick="event.stopPropagation(); moveHallOrder('${escapeJs(i.name)}', -1);">↑</button>
+        <button type="button" class="ord-btn" ${canDown ? "" : "disabled"} onclick="event.stopPropagation(); moveHallOrder('${escapeJs(i.name)}', 1);">↓</button>
+      ` : "";
+      return `<div class="cand hall-cand" data-name="${escapeHtml(i.name)}"><div><div>${escapeHtml(i.name)}</div><div class="cand-sub">使用回数: ${i.count || 0}</div></div><div class="hall-actions">${reorderBtns}<span class="star" onclick="event.stopPropagation(); toggleFav('hall', '${escapeJs(i.name)}'); renderPicker();">${i.fav ? "★" : "☆"}</span></div></div>`;
+    }).join("");
     bindHallCandEvents();
     return;
   }
@@ -2494,7 +2580,7 @@ function renderPicker() {
   }).join("");
   bindMachineCandEvents();
 }
-function chooseHallFromGps(name) { if (!meta.halls.some(x => x.name === name)) { meta.halls.push({ name, fav: false, count: 0, lastUsed: Date.now() }); saveMeta(); } chooseHall(name); }
+function chooseHallFromGps(name) { if (!meta.halls.some(x => x.name === name)) { const maxOrd = meta.halls.reduce((m, x) => Math.max(m, x.order ?? -1), -1); meta.halls.push({ name, fav: false, count: 0, lastUsed: Date.now(), order: maxOrd + 1 }); saveMeta(); } chooseHall(name); }
 function toggleFav(kind, name) { const arr = kind === "hall" ? meta.halls : meta.machines; const t = arr.find(x => x.name === name); if (t) { t.fav = !t.fav; saveMeta(); } }
 function chooseHall(name) { selectedHall = name; document.getElementById("hallLabel").textContent = name; closePicker(); }
 let suppressHallClick = false;
@@ -2644,7 +2730,7 @@ function selectTypedNew() {
   if (!name) return;
   if (currentPicker === "hall") {
     const ex = meta.halls.find(x => x.name === name);
-    if (ex) ex.lastUsed = Date.now(); else meta.halls.push({ name, fav: false, count: 0, lastUsed: Date.now() });
+    if (ex) ex.lastUsed = Date.now(); else { const maxOrd = meta.halls.reduce((m, x) => Math.max(m, x.order ?? -1), -1); meta.halls.push({ name, fav: false, count: 0, lastUsed: Date.now(), order: maxOrd + 1 }); }
     saveMeta(); chooseHall(name);
   } else {
     const t = machineType === "pachi" ? "pachi" : "slot";
