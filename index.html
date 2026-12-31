@@ -2850,13 +2850,14 @@ async function queryOverpassRadius(lat, lon, radius) {
   return data.elements || [];
 }
 
-function buildLocalGpsCandidates(lat, lon) {
+function buildLocalGpsCandidates(lat, lon, maxRadiusMeters = 5000) {
   const map = new Map();
   const makeKey = name => normalize(name).replace(/[・．.\-ー\s]/g, "");
 
   for (const h of BUILTIN_HALL_DB) {
     if (typeof h.lat !== "number" || typeof h.lon !== "number") continue;
     const dist = calcDistanceMeters(lat, lon, h.lat, h.lon);
+    if (dist > maxRadiusMeters) continue;
     map.set(makeKey(h.name), {
       name: h.name,
       address: h.address || "",
@@ -2870,6 +2871,7 @@ function buildLocalGpsCandidates(lat, lon) {
   for (const h of (meta.halls || [])) {
     if (typeof h.lat !== "number" || typeof h.lon !== "number") continue;
     const dist = calcDistanceMeters(lat, lon, h.lat, h.lon);
+    if (dist > maxRadiusMeters) continue;
     const k = makeKey(h.name);
     const cur = map.get(k);
     if (!cur || dist < cur.dist) {
@@ -2906,7 +2908,7 @@ function saveCurrentCoordsToHall(name) {
     showToast(`「${name}」に現在地の座標を保存しました`);
     if (currentTab === "halls") renderHallsTab();
     if (document.getElementById("pickerModal")?.classList.contains("open")) {
-      if (hallTab === "gps") gpsHalls = buildLocalGpsCandidates(lat, lon);
+      if (hallTab === "gps") gpsHalls = buildLocalGpsCandidates(lat, lon, 5000);
       renderTabs();
       renderPicker();
     }
@@ -2933,8 +2935,8 @@ async function fetchNearbyHalls() {
   navigator.geolocation.getCurrentPosition(pos => {
     const { latitude: lat, longitude: lon } = pos.coords;
     lastCoords = { lat, lon };
-    gpsHalls = buildLocalGpsCandidates(lat, lon);
-    gpsError = gpsHalls.length ? "" : "座標登録済みのホールがありません。「現在地を座標登録」で追加してください。";
+    gpsHalls = buildLocalGpsCandidates(lat, lon, 5000);
+    gpsError = gpsHalls.length ? "" : "5km圏内に該当ホールがありません。「現在地を座標登録」で追加してください。";
     gpsLoading = false;
     renderPicker();
   }, () => {
@@ -2953,7 +2955,7 @@ function renderPicker() {
     const filtered = gpsHalls.filter(h => !q || normalize(h.name).includes(q) || normalize(h.address).includes(q));
     const dbCount = filtered.filter(h => h.source === "DB").length;
     const histCount = filtered.filter(h => h.source === "履歴DB").length;
-    statusEl.textContent = `周辺候補: ${filtered.length}件（DB:${dbCount} / 履歴座標:${histCount}・OSM無効）`;
+    statusEl.textContent = `5km圏内: ${filtered.length}件（DB:${dbCount} / 履歴座標:${histCount}・OSM無効）`;
     listEl.innerHTML = filtered.map(h => {
       const distTxt = h.dist >= 1000 ? (h.dist / 1000).toFixed(1) + "km" : h.dist + "m";
       const badgeCls = h.source === "DB" ? "gps-source-badge" : "gps-source-badge osm";
