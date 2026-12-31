@@ -1366,7 +1366,8 @@
     <div class="modal-foot">
       <button type="button" id="googleSearchBtn" class="mini-btn" style="height:36px;" onclick="searchOnGoogle()">Googleで検索</button>
       <button type="button" id="mapSearchBtn" class="mini-btn" style="height:36px;display:none;" onclick="searchOnMaps()">マップで周辺</button>
-      <button type="button" class="mini-btn accent" style="flex:1;height:36px;min-width:140px;" onclick="selectTypedNew()">この名前で登録・選択</button>
+      <button type="button" id="gpsSearchBtn" class="mini-btn accent" style="height:36px;display:none;" onclick="fetchNearbyHalls()">GPS検索</button>
+      <button type="button" class="mini-btn accent" style="flex:1;height:36px;min-width:110px;" onclick="selectTypedNew()">登録・選択</button>
     </div>
   </div>
 </div>
@@ -2670,6 +2671,7 @@ function isLikelyFoodOrOther(name) {
 }
 function openPicker(type) {
   currentPicker = type;
+  if (type === "hall") hallTab = "saved";
   if (type === "machine") {
     machineType = "all";
     filterPachi = true;
@@ -2687,12 +2689,13 @@ function renderTabs() {
   const tabs = document.getElementById("pickerTabs");
   const googleBtn = document.getElementById("googleSearchBtn");
   const mapBtn = document.getElementById("mapSearchBtn");
+  const gpsBtn = document.getElementById("gpsSearchBtn");
   if (currentPicker === "hall") {
     googleBtn.textContent = "Googleで検索";
     mapBtn.style.display = "inline-block";
+    if (gpsBtn) gpsBtn.style.display = "inline-block";
     tabs.innerHTML = `
       <button class="sub-tab ${hallTab === "saved" ? "active" : ""}" onclick="setHallTab('saved')">登録済み・履歴</button>
-      <button class="sub-tab ${hallTab === "gps" ? "active" : ""}" onclick="setHallTab('gps')">GPS周辺検索</button>
       ${hallTab === "saved" ? `
         <button class="sub-tab ${hallSortMode === "manual" ? "active" : ""}" onclick="setHallSortMode('manual')">手動順</button>
         <button class="sub-tab ${hallSortMode === "count" ? "active" : ""}" onclick="setHallSortMode('count')">回数順</button>
@@ -2705,6 +2708,7 @@ function renderTabs() {
   } else {
     googleBtn.textContent = filterPachi && !filterSlot ? "パチンコ検索" : (!filterPachi && filterSlot ? "スロット検索" : "機種検索");
     mapBtn.style.display = "none";
+    if (gpsBtn) gpsBtn.style.display = "none";
     tabs.innerHTML = `
       <label class="sub-tab" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
         <input type="checkbox" ${filterPachi ? "checked" : ""} onchange="toggleMachineFilter('pachi', this.checked)">パチンコ
